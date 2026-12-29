@@ -90,6 +90,7 @@ Stepper stepper; // Singleton
 #include "endstops.h"
 #include "planner.h"
 #include "motion.h"
+#include "../feature/fly_position_firmware.h"
 
 #if ENABLED(FT_MOTION)
   #include "ft_motion.h"
@@ -1732,8 +1733,13 @@ void Stepper::isr() {
  */
 void Stepper::pulse_phase_isr() {
 
+  // 错误锁存后暂停脉冲，直到主循环清空运动队列。
+  if (TERN0(IVY_FLY_POSITION_EVENT, IvyFly::failed())) return;
+
   // If we must abort the current block, do so!
   if (abort_current_block) {
+    // 非正常中止不得保留待发送的飞拍任务。
+    TERN_(IVY_FLY_POSITION_EVENT, IvyFly::invalidate());
     abort_current_block = false;
     if (current_block) {
       discard_current_block();
@@ -2102,6 +2108,11 @@ void Stepper::pulse_phase_isr() {
       PULSE_STOP(E);
     #endif
 
+    // 每次脉冲结束后登记实际指令步数，覆盖一次中断执行多个步进的情况。
+    #if ENABLED(IVY_FLY_POSITION_EVENT)
+      if (!IvyFly::step(current_block, count_position.x, count_position.y)) return;
+    #endif
+
     #if ISR_MULTI_STEPS
       if (events_to_do) START_TIMED_PULSE();
     #endif
@@ -2264,6 +2275,8 @@ hal_timer_t Stepper::calc_multistep_timer_interval(uint32_t step_rate) {
  * have been done, so it is less time critical.
  */
 hal_timer_t Stepper::block_phase_isr() {
+  // 错误锁存时等待主循环清理，禁止获取后续运动块。
+  if (TERN0(IVY_FLY_POSITION_EVENT, IvyFly::failed())) return (STEPPER_TIMER_RATE) / 1000UL;
   #if DISABLED(OLD_ADAPTIVE_MULTISTEPPING)
     // If the ISR uses < 50% of MPU time, halve multi-stepping
     const hal_timer_t time_spent = HAL_timer_get_count(MF_TIMER_STEP);
@@ -2303,6 +2316,10 @@ hal_timer_t Stepper::block_phase_isr() {
         }
       #endif
       TERN_(HAS_FILAMENT_RUNOUT_DISTANCE, runout.block_completed(current_block));
+      #if ENABLED(IVY_FLY_POSITION_EVENT)
+        // 块必须在声明终点结束，否则锁存错误并停止后续运动。
+        if (!IvyFly::end_block(current_block, count_position.x, count_position.y)) return interval;
+      #endif
       discard_current_block();
     }
     else {
@@ -2520,6 +2537,10 @@ hal_timer_t Stepper::block_phase_isr() {
 
       // Sync block? Sync the stepper counts or fan speeds and return
       while (current_block->is_sync()) {
+        #if ENABLED(IVY_FLY_POSITION_EVENT)
+          // 有活动任务时，同步块不能作为过镜路径执行。
+          if (!IvyFly::sync_block()) return interval;
+        #endif
 
         #if ENABLED(LASER_POWER_SYNC)
           if (cutter.cutter_mode == CUTTER_MODE_CONTINUOUS) {
@@ -2540,6 +2561,11 @@ hal_timer_t Stepper::block_phase_isr() {
         if (!(current_block = planner.get_current_block()))
           return interval; // No more queued movements!
       }
+
+      #if ENABLED(IVY_FLY_POSITION_EVENT)
+        // 首个运动块须与预先声明的单轴起终点严格一致。
+        if (!IvyFly::begin_block(current_block, count_position.x, count_position.y)) return interval;
+      #endif
 
       // For non-inline cutter, grossly apply power
       #if HAS_CUTTER

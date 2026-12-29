@@ -1131,6 +1131,11 @@ private:
     static void M808();
   #endif
 
+  #if ENABLED(IVY_FLY_POSITION_EVENT)
+    /** 装载或取消一次实验性飞拍位置事件。 */
+    static void M799();
+  #endif
+
   #if ENABLED(GCODE_MACROS)
     static void M810_819();
   #endif

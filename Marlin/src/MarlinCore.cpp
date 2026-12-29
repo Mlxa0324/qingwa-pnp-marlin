@@ -29,6 +29,7 @@
  */
 
 #include "MarlinCore.h"
+#include "feature/fly_position_firmware.h"
 
 #include "HAL/shared/Delay.h"
 #include "HAL/shared/esp_wifi.h"
@@ -787,6 +788,8 @@ inline void manage_inactivity(const bool no_stepper_sleep=false) {
  *  - Handle Joystick jogging
  */
 void idle(const bool no_stepper_sleep/*=false*/) {
+  // 普通上下文发送位置事件；中断中不进行串口输出。
+  TERN_(IVY_FLY_POSITION_EVENT, IvyFly::poll());
   #ifdef MAX7219_DEBUG_PROFILE
     CodeProfiler idle_profiler;
   #endif

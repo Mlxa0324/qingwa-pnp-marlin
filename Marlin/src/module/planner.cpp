@@ -67,6 +67,7 @@
 
 #include "planner.h"
 #include "stepper.h"
+#include "../feature/fly_position_firmware.h"
 #include "motion.h"
 #include "temperature.h"
 #if ENABLED(FT_MOTION)
@@ -1686,6 +1687,12 @@ void Planner::quick_stop() {
 
   const bool was_enabled = stepper.suspend();
 
+  #if ENABLED(IVY_FLY_POSITION_EVENT)
+    // 步进中断暂停期间先标记中止，再清除任务，避免旧块恢复脉冲。
+    stepper.quick_stop();
+    IvyFly::cancel();
+  #endif
+
   // Drop all queue entries
   block_buffer_nonbusy = block_buffer_planned = block_buffer_head = block_buffer_tail;
 
@@ -1703,7 +1710,9 @@ void Planner::quick_stop() {
   if (was_enabled) stepper.wake_up();
 
   // And stop the stepper ISR
-  stepper.quick_stop();
+  #if DISABLED(IVY_FLY_POSITION_EVENT)
+    stepper.quick_stop();
+  #endif
 }
 
 #if ENABLED(REALTIME_REPORTING_COMMANDS)

@@ -32,6 +32,9 @@
  */
 #define CONFIGURATION_ADV_H_VERSION 02010300
 
+// 实验性飞拍位置事件默认关闭；仅供离线构建，未完成真机安全验证。
+//#define IVY_FLY_POSITION_EVENT
+
 // @section develop
 
 /**
